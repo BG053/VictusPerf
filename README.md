@@ -1,5 +1,7 @@
 # VictusPerf
 
+**Criado e desenvolvido por [BG053](https://github.com/BG053).**
+
 Um substituto leve para a aba **Performance Control** do OMEN Gaming Hub, feito para notebooks **HP Victus**.
 
 O OMEN Gaming Hub demora para abrir e deixa vários serviços rodando o tempo todo. O VictusPerf faz só o que importa: troca o modo de desempenho, controla as ventoinhas, mostra temperaturas e limpa a memória RAM. Ele conversa direto com a BIOS e não precisa de nenhum serviço da HP.
@@ -159,8 +161,13 @@ Código:
 - `VictusPerf.cs`: BIOS, sensores, plano de energia, limpeza de RAM, tarefa agendada e linha de comando.
 - `Ui.cs`: a janela, desenhada à mão em WinForms, sem nenhuma biblioteca externa.
 
+## Créditos
+Criado e desenvolvido por **[BG053](https://github.com/BG053)**.
+
+Se usar, compartilhar ou fizer uma versão a partir deste projeto, mantenha os créditos ao autor original.
+
 ## Licença
-[MIT](LICENSE)
+[MIT](LICENSE) © 2026 BG053
 
 ---
 
@@ -175,3 +182,5 @@ Features:
 - tray mode and start with Windows.
 
 It uses about 3 MB of RAM in the tray and talks to the BIOS directly through the `hpqBIntM` WMI interface, without any HP service. It needs admin rights. Not affiliated with HP; use at your own risk.
+
+Created and developed by **[BG053](https://github.com/BG053)**.

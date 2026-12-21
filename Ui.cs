@@ -236,6 +236,8 @@ namespace VictusPerf
             menu.Items.Add("Máximo: ventoinhas e CPU (liga/desliga)", null, delegate { ChangeMaxFan(!_cfg.MaxFan); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair", null, delegate { _exiting = true; _tray.Visible = false; Application.Exit(); });
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("VictusPerf, por BG053") { Enabled = false });
             _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = Icon };
             _tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (Visible) MinimizeToTray(); else ShowPanel(); } };
             UpdateTrayText();
