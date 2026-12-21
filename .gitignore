@@ -1,0 +1,5 @@
+﻿# binario gerado (vai para Releases)
+*.exe
+# copias e temporarios
+*.bak
+_tmp/
