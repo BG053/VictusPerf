@@ -1,0 +1,57 @@
+# Publica uma versao nova sozinho.
+# Para lancar: git tag v1.2.0  e  git push origin v1.2.0
+# O GitHub compila o .exe, gera o instalador e cria a Release com os dois arquivos.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versão a partir da tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag precisa ser vX.Y.Z (recebi ${{ github.ref_name }})" }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          $c = Get-Content Version.cs -Raw
+          $c = $c -replace 'Version\("\d+\.\d+\.\d+\.0"\)', "Version(`"$v.0`")"
+          $c = $c -replace 'Version = "\d+\.\d+\.\d+"', "Version = `"$v`""
+          Set-Content Version.cs $c -Encoding utf8
+          Select-String -Path Version.cs -Pattern $v
+
+      - name: Compilar o .exe
+        shell: cmd
+        run: build.cmd
+
+      - name: Gerar o instalador
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q "/DAppVersion=$env:VERSION" installer\VictusPerf.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC falhou" }
+
+      - name: Publicar a Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item VictusPerf.exe "VictusPerf-$env:VERSION.exe"
+          $notes = @"
+          ## Downloads
+          - **VictusPerf-Setup-$env:VERSION.exe**: instalador (recomendado). Cria atalhos que abrem sem o aviso de administrador, pode iniciar com o Windows e aparece em *Aplicativos instalados* para desinstalar.
+          - **VictusPerf-$env:VERSION.exe**: o app solto, sem instalar. Coloque numa pasta fixa e abra (pede administrador).
+
+          Quem já usa o instalador recebe o aviso "Nova versão" dentro do app e atualiza com um clique.
+
+          Criado e desenvolvido por [BG053](https://github.com/BG053).
+          "@
+          gh release create "$env:GITHUB_REF_NAME" "installer\Output\VictusPerf-Setup-$env:VERSION.exe" "VictusPerf-$env:VERSION.exe" --title "VictusPerf $env:VERSION" --notes "$notes" --generate-notes

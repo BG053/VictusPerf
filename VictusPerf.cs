@@ -435,23 +435,33 @@ namespace VictusPerf
 
         public static bool IsEnabled() { return Run("/Query /TN " + Task) == 0; }
 
-        public static bool Enable()
+        public const string OpenTask = "VictusPerf-Abrir";
+
+        public static bool Enable() { return Create(Task, true, "--tray", "IgnoreNew"); }
+
+        // Tarefa sob demanda com privilegio elevado: o atalho roda "schtasks /run" e o app abre sem o aviso do UAC
+        public static bool EnableOpenTask() { return Create(OpenTask, false, "", "Parallel"); }
+
+        public static void RemoveAll() { Run("/Delete /F /TN " + Task); Run("/Delete /F /TN " + OpenTask); }
+
+        static bool Create(string name, bool atLogon, string args, string multi)
         {
             // XML para poder liberar bateria e tirar o limite de 72h (o padrao do schtasks mataria o app da bandeja)
             string exe = System.Security.SecurityElement.Escape(Application.ExecutablePath);
             string user = System.Security.SecurityElement.Escape(System.Security.Principal.WindowsIdentity.GetCurrent().Name);
+            string trig = atLogon ? "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId><Delay>PT15S</Delay></LogonTrigger></Triggers>\r\n" : "<Triggers />\r\n";
             string xml =
                 "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\n" +
                 "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\r\n" +
-                "<Triggers><LogonTrigger><Enabled>true</Enabled><UserId>" + user + "</UserId><Delay>PT15S</Delay></LogonTrigger></Triggers>\r\n" +
+                trig +
                 "<Principals><Principal id=\"Author\"><UserId>" + user + "</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>\r\n" +
-                "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
+                "<Settings><MultipleInstancesPolicy>" + multi + "</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>" +
                 "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>5</Priority></Settings>\r\n" +
-                "<Actions Context=\"Author\"><Exec><Command>" + exe + "</Command><Arguments>--tray</Arguments></Exec></Actions>\r\n" +
+                "<Actions Context=\"Author\"><Exec><Command>" + exe + "</Command><Arguments>" + args + "</Arguments></Exec></Actions>\r\n" +
                 "</Task>\r\n";
             string tmp = Path.Combine(Path.GetTempPath(), "VictusPerf-task.xml");
             File.WriteAllText(tmp, xml, Encoding.Unicode);
-            try { return Run("/Create /F /TN " + Task + " /XML \"" + tmp + "\"") == 0; }
+            try { return Run("/Create /F /TN " + name + " /XML \"" + tmp + "\"") == 0; }
             finally { try { File.Delete(tmp); } catch { } }
         }
 
@@ -469,6 +479,17 @@ namespace VictusPerf
         {
             var argl = new List<string>(args);
             var cfg = Settings.Load();
+
+            // Usados pelo instalador
+            if (argl.Contains("--install")) return Autostart.EnableOpenTask() ? 0 : 1;
+            if (argl.Contains("--cleanup"))
+            {
+                // desinstalacao: devolve o plano de energia original, solta as ventoinhas e tira as tarefas
+                try { if (!string.IsNullOrEmpty(cfg.CpuSaved)) CpuMax.Restore(cfg); } catch { }
+                try { HpBios.SetMaxFan(false); } catch { }
+                Autostart.RemoveAll();
+                return 0;
+            }
 
             // Linha de comando: VictusPerf.exe --apply eco|balanced|performance [--maxfan on|off]
             int si = argl.IndexOf("--autostart");

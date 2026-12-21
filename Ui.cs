@@ -9,6 +9,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 
 namespace VictusPerf
@@ -73,6 +74,7 @@ namespace VictusPerf
         string _error; Action _retry;
         string _ramFlash; DateTime _ramFlashUntil;
         DateTime _hoverSince; Point _mouse;
+        string _updateTag, _updateSetup; bool _updChecked;      // atualizacao disponivel no GitHub
 
         PointF _dialC; float _dialR;
         double _needle = double.NaN;
@@ -94,7 +96,8 @@ namespace VictusPerf
             { "autostart", "Abre minimizado na bandeja ao entrar no Windows e reaplica o modo." },
             { "autoclean", "Confere a cada 15 s; no máximo uma limpeza a cada 2 min." },
             { "autocleanpct", "Clique para digitar o valor ou gire a rodinha do mouse." },
-            { "err_retry", "Envia os comandos de novo para a BIOS." } };
+            { "err_retry", "Envia os comandos de novo para a BIOS." },
+            { "update", "Baixa e instala a versão nova. Se você usa o .exe solto, abre a página de downloads." } };
 
         readonly Font _fBody, _fBodyStrong, _fLabel, _fValue, _fMode, _fDial, _fDialSel, _fIconSmall;
         const string G_MIN = "\uE921", G_CLOSE = "\uE8BB";
@@ -138,7 +141,7 @@ namespace VictusPerf
 
             VisibleChanged += delegate
             {
-                if (Visible) { UpdateSensors(); _sensorTimer.Start(); }
+                if (Visible) { UpdateSensors(); _sensorTimer.Start(); if (!_updChecked) { _updChecked = true; CheckUpdate(false); } }
                 else { _sensorTimer.Stop(); _animTimer.Stop(); ReleaseMemory(); }
             };
 
@@ -237,7 +240,8 @@ namespace VictusPerf
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair", null, delegate { _exiting = true; _tray.Visible = false; Application.Exit(); });
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem("VictusPerf, por BG053") { Enabled = false });
+            menu.Items.Add("Procurar atualização", null, delegate { CheckUpdate(true); });
+            menu.Items.Add(new ToolStripMenuItem("VictusPerf " + AppInfo.Version + ", por BG053") { Enabled = false });
             _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = Icon };
             _tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) { if (Visible) MinimizeToTray(); else ShowPanel(); } };
             UpdateTrayText();
@@ -427,6 +431,75 @@ namespace VictusPerf
             });
         }
 
+        // ---------- atualizacao (consulta a ultima release publica do GitHub)
+        void CheckUpdate(bool manual)
+        {
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                string tag = null, setup = null; bool fail = false;
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+                    var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create("https://api.github.com/repos/" + AppInfo.Repo + "/releases/latest");
+                    req.UserAgent = "VictusPerf"; req.Timeout = 8000;
+                    string json;
+                    using (var resp = req.GetResponse()) using (var sr = new System.IO.StreamReader(resp.GetResponseStream())) json = sr.ReadToEnd();
+                    var m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9]+(\\.[0-9]+){1,3})\"");
+                    if (m.Success && new Version(m.Groups[1].Value) > new Version(AppInfo.Version))
+                    {
+                        tag = m.Groups[1].Value;
+                        var u = Regex.Match(json, "\"browser_download_url\"\\s*:\\s*\"([^\"]*Setup[^\"]*\\.exe)\"");
+                        if (u.Success) setup = u.Groups[1].Value;
+                    }
+                }
+                catch { fail = true; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (tag != null) { _updateTag = tag; _updateSetup = setup; if (manual) ShowPanel(); Invalidate(); }
+                        else if (manual) SetStatus(fail ? "Não foi possível verificar agora" : "Você já tem a versão mais nova");
+                    });
+                }
+                catch { }
+            });
+        }
+
+        void DoUpdate()
+        {
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            bool installed = Application.ExecutablePath.StartsWith(pf, StringComparison.OrdinalIgnoreCase);
+            if (!installed || _updateSetup == null)
+            {
+                try { System.Diagnostics.Process.Start("https://github.com/" + AppInfo.Repo + "/releases/latest"); } catch { }
+                return;
+            }
+            SetStatus("Baixando a versão " + _updateTag + "…");
+            string url = _updateSetup, file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "VictusPerf-Setup.exe");
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                bool ok;
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
+                    using (var wc = new System.Net.WebClient()) { wc.Headers.Add("User-Agent", "VictusPerf"); wc.DownloadFile(url, file); }
+                    ok = true;
+                }
+                catch { ok = false; }
+                try
+                {
+                    BeginInvoke((MethodInvoker)delegate
+                    {
+                        if (!ok) { _error = "Não foi possível baixar a atualização"; _retry = DoUpdate; Invalidate(); return; }
+                        // o instalador fecha este app, substitui os arquivos e abre a versao nova
+                        System.Diagnostics.Process.Start(file, "/SILENT /SUPPRESSMSGBOXES /NORESTART");
+                        _exiting = true; _tray.Visible = false; Application.Exit();
+                    });
+                }
+                catch { }
+            });
+        }
+
         void SetStatus(string s) { _status = s; _statusUntil = DateTime.Now.AddSeconds(4); Invalidate(); }
 
         // ---------- sensores (a cada 2 s, so com a janela aberta)
@@ -528,6 +601,7 @@ namespace VictusPerf
                 case "autocleanpct": EditAutoCleanPct(); break;
                 case "err_retry": { var a = _retry; _error = null; if (a != null) a(); Invalidate(); break; }
                 case "err_close": _error = null; Invalidate(); break;
+                case "update": DoUpdate(); break;
             }
         }
 
@@ -589,6 +663,16 @@ namespace VictusPerf
         {
             _hit["drag"] = R(0, 0, W - 92, 48);
             Txt(g, "Controle de desempenho", _fLabel, Theme.Muted, Theme.Pad, 17);
+            if (_updateTag != null)
+            {
+                string ut = "Nova versão " + _updateTag;
+                var us = g.MeasureString(ut, _fBodyStrong);
+                float ux = Theme.Pad * S + g.MeasureString("Controle de desempenho", _fLabel).Width + 10 * S;
+                var ur = new RectangleF(ux, 13 * S, us.Width + 20 * S, 24 * S);
+                _hit["update"] = ur;
+                Fill(g, ur, 12, _hover == "update" ? Theme.Good : Theme.Mix(Theme.Bg, Theme.Good, 0.22));
+                Center(g, ut, _fBodyStrong, _hover == "update" ? Theme.Bg : Theme.Good, ur);
+            }
             ChromeButton(g, "min", G_MIN, R(W - 88, 8, 40, 32), Theme.PanelHi);
             ChromeButton(g, "close", G_CLOSE, R(W - 46, 8, 40, 32), Color.FromArgb(196, 43, 28));
         }

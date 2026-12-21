@@ -3,3 +3,4 @@
 # copias e temporarios
 *.bak
 _tmp/
+installer/Output/

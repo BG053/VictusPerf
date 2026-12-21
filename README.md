@@ -74,6 +74,8 @@ Pare o mouse sobre qualquer controle para ver uma dica.
 VictusPerf.exe --apply eco|balanced|performance [--maxfan on|off]
 VictusPerf.exe --autostart on|off
 VictusPerf.exe --tray
+VictusPerf.exe --install      (cria a tarefa que abre sem o aviso de administrador)
+VictusPerf.exe --cleanup      (usado pelo desinstalador)
 ```
 
 ## Leve de verdade
@@ -82,7 +84,7 @@ VictusPerf.exe --tray
 |---|---|
 | Na bandeja | ~3 MB de memória (coluna "Memória" do Gerenciador de Tarefas), ~0% de CPU |
 | Com a janela aberta | ~0,4% de um núcleo |
-| Tamanho | ~65 KB, um único `.exe` |
+| Tamanho | ~70 KB, um único `.exe` |
 
 Isso acontece porque:
 - os sensores só são lidos com a janela aberta (a cada 2 s);
@@ -99,35 +101,65 @@ Isso acontece porque:
 
 ## Instalação
 
-### Opção 1: baixar pronto
-1. Baixe o `.zip` na página de [Releases](../../releases).
-2. Extraia em uma pasta fixa, por exemplo `C:\Programas\VictusPerf`.
-3. Abra o `VictusPerf.exe` e aceite o pedido de administrador.
-4. Ligue **Iniciar com o Windows**, se quiser.
+Na página de [Releases](../../releases/latest) há dois arquivos. Escolha um:
 
-### Opção 2: compilar
+| Arquivo | Para quem |
+|---|---|
+| **`VictusPerf-Setup-X.Y.Z.exe`** (recomendado) | Instala em *Arquivos de Programas*, cria atalhos no menu Iniciar e na área de trabalho que **abrem sem o aviso de administrador**, oferece iniciar com o Windows e aparece em *Configurações > Aplicativos* para desinstalar. **Atualiza com um clique** dentro do app. |
+| **`VictusPerf-X.Y.Z.exe`** | O app solto, sem instalar. Coloque numa pasta fixa e abra (pede administrador toda vez). |
+
+O Windows SmartScreen pode avisar que o app é de "editor desconhecido", porque o executável não tem assinatura digital paga. Clique em **Mais informações > Executar assim mesmo**. O código-fonte está todo aqui para quem quiser conferir ou compilar.
+
+### Compilar você mesmo
 Não precisa instalar nada: o compilador C# já vem com o .NET Framework do Windows.
 ```
 build.cmd
 ```
-Isso gera o `VictusPerf.exe` na mesma pasta.
+Para gerar o instalador, use o [Inno Setup 6](https://jrsoftware.org/isinfo.php): `ISCC.exe installer\VictusPerf.iss`.
 
-### Atalho sem o pedido de administrador (opcional)
-Como o app precisa de administrador, o Windows pede confirmação toda vez que você abre o `.exe`. Para evitar isso, crie uma tarefa agendada com privilégios elevados e aponte o atalho da área de trabalho para ela. Abra um terminal **como administrador** na pasta do app e rode:
-```
-schtasks /Create /F /TN "VictusPerf-Abrir" /TR "\"%CD%\VictusPerf.exe\"" /SC ONCE /SD 01/01/2000 /ST 00:00 /RL HIGHEST
-```
-Depois crie um atalho na área de trabalho com o destino:
+### Usando o `.exe` solto e quer abrir sem o aviso de administrador?
+Rode uma vez `VictusPerf.exe --install`, aceitando o pedido de administrador. Isso cria a tarefa agendada `VictusPerf-Abrir`. Depois faça um atalho na área de trabalho com o destino:
 ```
 schtasks /run /tn "VictusPerf-Abrir"
 ```
 
+## Atualizações
+Ao abrir o painel, o app confere no GitHub se saiu uma versão nova. Isso acontece uma vez por abertura, e nunca enquanto ele está só na bandeja. Se houver uma, aparece **"Nova versão X.Y.Z"** ao lado do título:
+- **Instalado pelo setup:** um clique baixa o instalador novo, atualiza e reabre o app, mantendo as suas configurações.
+- **`.exe` solto:** o clique abre a página de download.
+
+Também dá para conferir pelo menu da bandeja, em **Procurar atualização**.
+
 ## Desinstalar
+**Instalado pelo setup:** vá em *Configurações > Aplicativos > VictusPerf > Desinstalar*. O desinstalador:
+- fecha o app;
+- devolve o seu plano de energia original;
+- solta as ventoinhas;
+- remove as tarefas agendadas;
+- apaga as configurações.
+
+**`.exe` solto:**
 1. Se o **Máximo** estiver ligado, mude para **Automático**. Isso devolve o seu plano de energia original.
-2. Desligue **Iniciar com o Windows**. Isso remove a tarefa agendada.
+2. Desligue **Iniciar com o Windows**.
 3. Clique com o botão direito no ícone da bandeja e escolha **Sair**.
-4. Apague a pasta do app e a pasta `%APPDATA%\VictusPerf`, onde ficam as configurações.
+4. Apague a pasta do app e a pasta `%APPDATA%\VictusPerf`.
 5. Se criou a tarefa do atalho: `schtasks /Delete /F /TN "VictusPerf-Abrir"`.
+
+## Para quem mantém o projeto: lançar uma versão nova
+É tudo automático pelo GitHub Actions (`.github/workflows/release.yml`):
+```
+git add -A
+git commit -m "o que mudou"
+git push
+git tag v1.2.0
+git push origin v1.2.0
+```
+Em poucos minutos o GitHub:
+1. compila o `.exe` com a versão da tag;
+2. gera o instalador;
+3. cria a Release com os dois arquivos.
+
+Quem usa o app vê o aviso de atualização na próxima vez que abrir o painel. Commits sem tag só atualizam o código, sem lançar versão.
 
 ## O que foi medido
 
@@ -159,7 +191,9 @@ Outras fontes de dados:
 
 Código:
 - `VictusPerf.cs`: BIOS, sensores, plano de energia, limpeza de RAM, tarefa agendada e linha de comando.
-- `Ui.cs`: a janela, desenhada à mão em WinForms, sem nenhuma biblioteca externa.
+- `Ui.cs`: a janela, desenhada à mão em WinForms, sem nenhuma biblioteca externa, e a busca por atualizações.
+- `Version.cs`: número da versão (o GitHub Actions preenche a partir da tag).
+- `installer/VictusPerf.iss`: script do instalador (Inno Setup).
 
 ## Créditos
 Criado e desenvolvido por **[BG053](https://github.com/BG053)**.
