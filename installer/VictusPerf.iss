@@ -1,8 +1,8 @@
-; Instalador do VictusPerf (Inno Setup 6).
+﻿; Instalador do VictusPerf (Inno Setup 6).
 ; Compilar:  ISCC.exe /DAppVersion=1.2.0 installer\VictusPerf.iss   (o GitHub Actions faz isso sozinho)
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.2.0"
 #endif
 
 [Setup]

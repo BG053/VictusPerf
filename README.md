@@ -32,14 +32,24 @@ Clique no mostrador ou use as teclas **1**, **2** e **3**.
 
 | Modo | O que faz |
 |---|---|
-| **Eco** | GPU sem boost e Windows em "Melhor eficiência". Silencioso e poupa bateria. |
-| **Equilibrado** | A BIOS segura um pouco o processador. GPU com Dynamic Boost. |
-| **Desempenho** | Processador sem freio da BIOS e GPU no TGP máximo, com Dynamic Boost. Para jogos. |
+| **Eco** | Processador sem turbo (~1,9 GHz), GPU a 60 W e Windows em "Melhor eficiência". Silencioso e poupa bateria. |
+| **Equilibrado** | Processador limitado a 3,4 GHz, GPU a 65 W (Dynamic Boost). Menos calor e barulho. |
+| **Desempenho** | Processador com turbo total (até 4,6 GHz) e GPU no TGP máximo (75 W). Para jogos. |
+
+Medido com os 12 núcleos em carga total, na tomada:
+
+| Modo | Núcleo mais rápido | Clock médio | Limite da GPU |
+|---|---|---|---|
+| Eco | 1,9 GHz | 1,8 GHz | 60 W |
+| Equilibrado | 2,9–3,2 GHz | 2,2–2,5 GHz | 65 W |
+| Desempenho | 3,9–4,0 GHz | 2,6–2,9 GHz | 75 W |
+
+O processador é ajustado pelo plano de energia ativo do Windows: preferência de energia (EPP), modo de turbo e teto de frequência. Só os valores **na tomada** mudam; os valores **na bateria** continuam os seus. Os valores originais ficam guardados e voltam quando você desinstala.
 
 ### Ventoinhas e processador
 Seletor **Automático / Máximo** (tecla **M**).
-- **Máximo** coloca as ventoinhas no limite físico (~5.500 rpm neste modelo) e ajusta o plano de energia do Windows para o processador ficar no turbo: estado mínimo e máximo em 100%, preferência de energia em "desempenho" e boost agressivo.
-- **Automático** devolve as ventoinhas para a BIOS e **restaura exatamente** os valores do plano de energia que você tinha antes.
+- **Máximo** coloca as ventoinhas no limite físico (~5.500 rpm neste modelo) e mantém o processador sempre com clock alto (estado mínimo em 100%), sem ultrapassar o limite do modo escolhido.
+- **Automático** devolve as ventoinhas para a BIOS e deixa o processador baixar o clock quando está parado.
 - Com o Máximo ligado na bateria, o app avisa que o notebook vai esquentar e descarregar mais rápido.
 
 ### Monitor
@@ -163,10 +173,12 @@ Quem usa o app vê o aviso de atualização na próxima vez que abrir o painel. 
 
 ## O que foi medido
 
-Dois resultados deste modelo contrariam o que parece óbvio:
+Alguns resultados deste modelo contrariam o que parece óbvio:
 
-1. **O modo "Melhor desempenho" do Windows deixava o processador mais lento.** Com carga pesada, o clock médio foi de 2,3 GHz, contra 3,1 GHz no modo "Equilibrado" do Windows. O pico foi de 3,5 GHz, contra 4,5 GHz. Por isso, no modo Desempenho, o app deixa o Windows em "Equilibrado" e quem acelera é a BIOS.
-2. **O código "desempenho" da BIOS (0x01) segurava o processador mais do que o código "padrão" (0x00).** Por isso o botão Desempenho envia 0x00 e o Equilibrado envia 0x01. Depois da troca, o Desempenho foi mais rápido em todas as rodadas de teste: o processador passou a puxar 18–20 W, contra 12–16 W.
+1. **O modo "Melhor desempenho" do Windows deixava o processador mais lento.** Com carga pesada, o clock médio foi de 2,3 GHz, contra 3,1 GHz no modo "Equilibrado" do Windows. O pico foi de 3,5 GHz, contra 4,5 GHz. Por isso, no modo Desempenho, o app deixa o Windows em "Equilibrado".
+2. **O código "desempenho" da BIOS (0x01) segurava o processador mais do que o código "padrão" (0x00).** Por isso o Desempenho envia 0x00 e o Equilibrado envia 0x01.
+3. **Os modos da BIOS quase não mudam o processador.** O comando de limite de potência que o OMEN usa (`0x29`, PL1/PL2) não teve efeito medível. A diferença entre os modos vem do plano de energia do Windows (turbo, EPP e teto de frequência), que tem efeito claro e previsível.
+4. **Testes de carga em segundo plano enganam.** O Windows 11 freia processos sem janela (EcoQoS) e os joga nos núcleos econômicos. Os números acima foram medidos com esse freio desligado para o teste, como acontece com um jogo em primeiro plano.
 
 Também foi testado se dá para passar do Máximo nas ventoinhas: não dá. Pedir 6.000, 7.000 ou 10.000 rpm manualmente continua em ~5.400 rpm, que é o limite físico.
 

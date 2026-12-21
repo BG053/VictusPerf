@@ -87,10 +87,10 @@ namespace VictusPerf
         static readonly Dictionary<string, string> Tips = new Dictionary<string, string> {
             { "min", "Minimizar para a bandeja (Esc)" },
             { "close", "Fechar para a bandeja: o app continua aplicando seu modo. Para sair, clique com o botão direito no ícone da bandeja." },
-            { "eco", "Atalho 1. GPU sem boost e Windows em eficiência máxima." },
-            { "bal", "Atalho 2. A BIOS segura um pouco o processador; GPU com Dynamic Boost." },
-            { "perf", "Atalho 3. Processador sem freio da BIOS e GPU no TGP máximo." },
-            { "fanauto", "Atalho M. Devolve o plano de energia original do Windows." },
+            { "eco", "Atalho 1. Processador sem turbo, GPU sem boost e Windows em eficiência máxima." },
+            { "bal", "Atalho 2. Processador limitado a 3,4 GHz e GPU a 65 W: menos calor e barulho." },
+            { "perf", "Atalho 3. Processador com turbo total (até 4,6 GHz) e GPU no TGP máximo (75 W)." },
+            { "fanauto", "Atalho M. Ventoinhas controladas pela BIOS; o processador baixa o clock quando está parado." },
             { "fanmax", "Atalho M. Esquenta mais e gasta a bateria mais rápido." },
             { "cleanram", "Atalho L. Libera a memória em uso e o cache de baixa prioridade." },
             { "autostart", "Abre minimizado na bandeja ao entrar no Windows e reaplica o modo." },
@@ -264,9 +264,9 @@ namespace VictusPerf
 
         static string ModeDescription(PerfMode m)
         {
-            return m == PerfMode.Eco ? "GPU sem boost e Windows em eficiência máxima"
-                 : m == PerfMode.Performance ? "Processador livre e GPU no TGP máximo"
-                 : "Processador contido e GPU com Dynamic Boost";
+            return m == PerfMode.Eco ? "Processador sem turbo e GPU a 60 W"
+                 : m == PerfMode.Performance ? "Turbo total no processador e GPU a 75 W"
+                 : "Processador até 3,4 GHz e GPU a 65 W";
         }
 
         public static string ApplyAll(Settings cfg)
@@ -281,7 +281,7 @@ namespace VictusPerf
                 if (!HpBios.SetMaxFan(cfg.MaxFan)) errs.Add("ventoinha");
             }
             catch (Exception ex) { return "Erro: " + ex.Message; }
-            try { if (cfg.MaxFan) CpuMax.Enable(cfg); else CpuMax.Restore(cfg); } catch { errs.Add("plano de energia"); }
+            try { CpuPlan.Apply(cfg); } catch { errs.Add("plano de energia"); }
             WinPowerMode.Apply(cfg.Mode);
             return errs.Count == 0 ? null : "A BIOS recusou: " + string.Join(", ", errs.ToArray());
         }
@@ -321,7 +321,7 @@ namespace VictusPerf
             {
                 string err = null;
                 try { if (!HpBios.SetMaxFan(on)) err = "A BIOS recusou o comando da ventoinha"; } catch (Exception ex) { err = "Erro: " + ex.Message; }
-                try { if (on) CpuMax.Enable(_cfg); else CpuMax.Restore(_cfg); } catch { err = err ?? "Não foi possível ajustar o plano de energia"; }
+                try { CpuPlan.Apply(_cfg); } catch { err = err ?? "Não foi possível ajustar o plano de energia"; }
                 return err;
             }, on ? "Ventoinhas e processador no máximo" : "Ventoinhas e processador no automático", () => ChangeMaxFan(on));
         }

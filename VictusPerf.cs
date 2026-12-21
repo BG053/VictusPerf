@@ -131,10 +131,15 @@ namespace VictusPerf
         }
     }
 
-    // ------------------------------------- Processador no maximo (plano de energia)
-    // Ajusta o plano ativo (tomada e bateria): estado minimo/maximo 100%, EPP 0 e turbo agressivo.
-    // Os valores originais ficam salvos nas configuracoes para restaurar depois.
-    public static class CpuMax
+    // ------------------------------------- Processador por modo (plano de energia ativo, na tomada)
+    // Na BIOS deste Victus os modos quase nao mudam o processador; quem faz a diferenca e o plano do Windows.
+    //   Desempenho : turbo agressivo, EPP 0, sem teto de frequencia
+    //   Equilibrado: EPP 50, teto de 3,4 GHz (medido: teto segura o clock; sem teto o pico passa de 4,4 GHz)
+    //   Eco        : sem turbo, EPP 80
+    //   Maximo     : alem do modo, estado minimo 100% (clock sempre alto)
+    // So os valores "na tomada" mudam; os "na bateria" ficam como estavam. Os originais ficam salvos
+    // (cpusaved) e voltam na desinstalacao (--cleanup).
+    public static class CpuPlan
     {
         [DllImport("powrprof.dll")] static extern uint PowerGetActiveScheme(IntPtr root, out IntPtr scheme);
         [DllImport("powrprof.dll")] static extern uint PowerSetActiveScheme(IntPtr root, ref Guid scheme);
@@ -145,13 +150,24 @@ namespace VictusPerf
         [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
 
         static Guid SUB = new Guid("54533251-82be-4824-96c1-47b60b740d00");
-        // ordem: minimo, maximo, EPP, modo de turbo
+        // ordem: minimo, maximo, EPP, modo de turbo, frequencia maxima, frequencia maxima (nucleos P)
         static readonly Guid[] SETTINGS = {
             new Guid("893dee8e-2bef-41e0-89c6-b55d0929964c"),
             new Guid("bc5038f7-23e0-4960-96da-33abaf5935ec"),
             new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6863"),
-            new Guid("be337238-0d82-4146-a960-4f3749d470c7") };
-        static readonly uint[] MAXVALUES = { 100, 100, 0, 2 };
+            new Guid("be337238-0d82-4146-a960-4f3749d470c7"),
+            new Guid("75b0ae3f-bce0-45a7-8c89-c9611c25e100"),
+            new Guid("75b0ae3f-bce0-45a7-8c89-c9611c25e101") };
+
+        public const uint BalancedCapMHz = 3400;
+
+        static uint[] Values(Settings cfg)
+        {
+            uint min = cfg.MaxFan ? 100u : 5u;
+            if (cfg.Mode == PerfMode.Performance) return new uint[] { min, 100, 0, 2, 0, 0 };
+            if (cfg.Mode == PerfMode.Balanced) return new uint[] { min, 100, 50, 2, BalancedCapMHz, BalancedCapMHz };
+            return new uint[] { min, 100, 80, 0, 0, 0 };   // Eco: sem turbo
+        }
 
         static Guid Active()
         {
@@ -159,12 +175,11 @@ namespace VictusPerf
             var g = (Guid)Marshal.PtrToStructure(p, typeof(Guid)); LocalFree(p); return g;
         }
 
-        // "esquema;ac0,dc0;ac1,dc1;..." com os valores atuais
-        static string Snapshot()
+        // "esquema;ac0,dc0;ac1,dc1;..." com os valores atuais (de onde 'from' ainda nao cobre)
+        static string Snapshot(Guid sch, int from, string prefix)
         {
-            var sch = Active();
-            var sb = new StringBuilder(sch.ToString());
-            for (int i = 0; i < SETTINGS.Length; i++)
+            var sb = new StringBuilder(prefix ?? sch.ToString());
+            for (int i = from; i < SETTINGS.Length; i++)
             {
                 var st = SETTINGS[i]; uint ac, dc;
                 PowerReadACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, out ac);
@@ -174,15 +189,22 @@ namespace VictusPerf
             return sb.ToString();
         }
 
-        public static void Enable(Settings cfg)
+        public static void Apply(Settings cfg)
         {
             var sch = Active();
-            if (string.IsNullOrEmpty(cfg.CpuSaved)) { cfg.CpuSaved = Snapshot(); cfg.Save(); }
+            // guarda os originais uma vez (e completa backups antigos, que tinham so 4 itens)
+            if (string.IsNullOrEmpty(cfg.CpuSaved) || !cfg.CpuSaved.StartsWith(sch.ToString(), StringComparison.OrdinalIgnoreCase))
+            { cfg.CpuSaved = Snapshot(sch, 0, null); cfg.Save(); }
+            else
+            {
+                int have = cfg.CpuSaved.Split(';').Length - 1;
+                if (have < SETTINGS.Length) { cfg.CpuSaved = Snapshot(sch, have, cfg.CpuSaved); cfg.Save(); }
+            }
+            var v = Values(cfg);
             for (int i = 0; i < SETTINGS.Length; i++)
             {
                 var st = SETTINGS[i];
-                PowerWriteACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, MAXVALUES[i]);
-                PowerWriteDCValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, MAXVALUES[i]);
+                PowerWriteACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, v[i]);
             }
             PowerSetActiveScheme(IntPtr.Zero, ref sch);
         }
@@ -196,9 +218,9 @@ namespace VictusPerf
                 var sch = new Guid(parts[0]);
                 for (int i = 0; i < SETTINGS.Length && i + 1 < parts.Length; i++)
                 {
-                    var v = parts[i + 1].Split(','); var st = SETTINGS[i];
-                    PowerWriteACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, uint.Parse(v[0]));
-                    PowerWriteDCValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, uint.Parse(v[1]));
+                    var val = parts[i + 1].Split(','); var st = SETTINGS[i];
+                    PowerWriteACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, uint.Parse(val[0]));
+                    PowerWriteDCValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, uint.Parse(val[1]));
                 }
                 if (sch == Active()) PowerSetActiveScheme(IntPtr.Zero, ref sch);
             }
@@ -485,7 +507,7 @@ namespace VictusPerf
             if (argl.Contains("--cleanup"))
             {
                 // desinstalacao: devolve o plano de energia original, solta as ventoinhas e tira as tarefas
-                try { if (!string.IsNullOrEmpty(cfg.CpuSaved)) CpuMax.Restore(cfg); } catch { }
+                try { if (!string.IsNullOrEmpty(cfg.CpuSaved)) CpuPlan.Restore(cfg); } catch { }
                 try { HpBios.SetMaxFan(false); } catch { }
                 Autostart.RemoveAll();
                 return 0;
