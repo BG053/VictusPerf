@@ -282,80 +282,12 @@ namespace VictusPerf
         // ---------- janela de automacao
         void EditAutomation()
         {
-            float s = S;
-            Func<float, int> P = v => (int)(v * s);
-            using (var dlg = new Form())
+            var games = new List<string>(); foreach (var g in GameSet()) games.Add(g + ".exe");
+            using (var dlg = new AutomationForm(_cfg.AutoPower, _cfg.Hotkeys, games, _cfg.Hotkeys && !_hotkeysOk ? _hotkeyFail : null, S))
             {
-                dlg.FormBorderStyle = FormBorderStyle.None; dlg.ShowInTaskbar = false; dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.BackColor = Theme.Panel; dlg.ClientSize = new Size(P(380), P(468)); dlg.Font = _fBody; dlg.ForeColor = Theme.Text;
-                dlg.Paint += (o, pe) => { using (var p = new Pen(Theme.Line)) pe.Graphics.DrawRectangle(p, 0, 0, dlg.ClientSize.Width - 1, dlg.ClientSize.Height - 1); };
-                Func<string, Font, Color, int, int, int, int, Label> L = (t, f, c, x, y, w, h) =>
-                    new Label { Text = t, Font = f, ForeColor = c, Location = new Point(P(x), P(y)), Size = new Size(P(w), P(h)) };
-
-                var title = L("Automação", _fMode, Theme.Text, 16, 10, 340, 40); title.Font = new Font(_fLabel.FontFamily, 14f, FontStyle.Bold);
-                var power = new CheckBox { Text = "Na bateria, usar Eco (volta ao seu modo na tomada)", Checked = _cfg.AutoPower, ForeColor = Theme.Text,
-                                           FlatStyle = FlatStyle.Flat, Location = new Point(P(18), P(56)), Size = new Size(P(350), P(24)) };
-                var gl = L("Jogos: ao abrir, liga Desempenho com ventoinhas no máximo; ao fechar, volta ao modo anterior.", _fBody, Theme.Muted, 18, 92, 344, 34);
-                var list = new ListBox { BackColor = Theme.Bg, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
-                                         Location = new Point(P(18), P(130)), Size = new Size(P(344), P(110)), IntegralHeight = false };
-                foreach (var g in GameSet()) list.Items.Add(g + ".exe");
-                var open = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Bg, ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat,
-                                          Location = new Point(P(18), P(250)), Size = new Size(P(250), P(26)) };
-                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ApplicationFrameHost", "explorer", "TextInputHost", "SystemSettings", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "LockApp" };
-                var found = new List<string>();
-                foreach (var p in System.Diagnostics.Process.GetProcesses())
-                    using (p)
-                    {
-                        try
-                        {
-                            if (p.MainWindowHandle != IntPtr.Zero && p.Id != System.Diagnostics.Process.GetCurrentProcess().Id && seen.Add(p.ProcessName))
-                                found.Add(p.ProcessName + ".exe");
-                        }
-                        catch { }
-                    }
-                found.Sort(StringComparer.OrdinalIgnoreCase); foreach (var n in found) open.Items.Add(n);
-                if (open.Items.Count > 0) open.SelectedIndex = 0;
-                Func<string, int, int, int, Button> B = (t, x, y, w) =>
-                {
-                    var b = new Button { Text = t, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text,
-                                         Location = new Point(P(x), P(y)), Size = new Size(P(w), P(28)) };
-                    b.FlatAppearance.BorderColor = Theme.Line; return b;
-                };
-                var add = B("Adicionar", 274, 249, 88);
-                var browse = B("Procurar .exe…", 18, 284, 130);
-                var remove = B("Remover", 154, 284, 90);
-                Action<string> addName = n =>
-                {
-                    n = System.IO.Path.GetFileName(n ?? "").Trim();
-                    if (n.Length == 0) return;
-                    if (!n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n += ".exe";
-                    foreach (var it in list.Items) if (string.Equals((string)it, n, StringComparison.OrdinalIgnoreCase)) return;
-                    list.Items.Add(n);
-                };
-                add.Click += delegate { if (open.SelectedItem != null) addName((string)open.SelectedItem); };
-                browse.Click += delegate
-                {
-                    using (var ofd = new OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o executável do jogo" })
-                        if (ofd.ShowDialog(dlg) == DialogResult.OK) addName(ofd.FileName);
-                };
-                remove.Click += delegate { if (list.SelectedIndex >= 0) list.Items.RemoveAt(list.SelectedIndex); };
-
-                var hk = new CheckBox { Text = "Atalhos globais: Ctrl+Alt+P troca o modo, Ctrl+Alt+F liga/desliga o Máximo", Checked = _cfg.Hotkeys,
-                                        ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat, Location = new Point(P(18), P(328)), Size = new Size(P(350), P(40)) };
-                var hkWarn = L(_cfg.Hotkeys && !_hotkeysOk ? "Outro programa já usa " + _hotkeyFail + "." : "Funcionam com o app na bandeja e dentro dos jogos.",
-                               _fBody, _cfg.Hotkeys && !_hotkeysOk ? Theme.Warm : Theme.Muted, 34, 368, 330, 20);
-
-                var ok = new Button { Text = "Salvar", FlatStyle = FlatStyle.Flat, BackColor = Theme.Text, ForeColor = Theme.Bg, Font = _fBodyStrong,
-                                      Location = new Point(P(262), P(424)), Size = new Size(P(100), P(30)), DialogResult = DialogResult.OK };
-                var cancel = B("Cancelar", 154, 424, 100); cancel.DialogResult = DialogResult.Cancel; cancel.ForeColor = Theme.Muted;
-                ok.FlatAppearance.BorderSize = 0;
-                dlg.Controls.AddRange(new Control[] { title, power, gl, list, open, add, browse, remove, hk, hkWarn, ok, cancel });
-                dlg.AcceptButton = ok; dlg.CancelButton = cancel;
-
                 if (dlg.ShowDialog(this) == DialogResult.OK)
                 {
-                    var names = new List<string>(); foreach (var it in list.Items) names.Add((string)it);
-                    _cfg.AutoPower = power.Checked; _cfg.Hotkeys = hk.Checked; _cfg.Games = string.Join(";", names.ToArray()); _cfg.Save();
+                    _cfg.AutoPower = dlg.AutoPower; _cfg.Hotkeys = dlg.Hotkeys; _cfg.Games = string.Join(";", dlg.Games.ToArray()); _cfg.Save();
                     RegisterHotkeys(); UpdateRuleTimer(); EvaluateRules();
                     SetStatus(_cfg.Hotkeys && !_hotkeysOk ? "Salvo, mas " + _hotkeyFail + " já está em uso por outro programa" : "Automação salva");
                 }
