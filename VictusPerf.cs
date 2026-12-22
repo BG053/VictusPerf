@@ -407,7 +407,11 @@ namespace VictusPerf
         public bool MaxFan = false;
         public bool AutoClean = false;    // limpar a RAM sozinho quando passar de AutoCleanPct
         public int AutoCleanPct = 90;
-        public string CpuSaved;           // valores originais do plano de energia (enquanto "Maximo" estiver ativo)
+        public string CpuSaved;           // valores originais do plano de energia (restaurados na desinstalacao)
+        public bool AutoPower = false;    // bateria -> Eco; tomada -> volta ao modo escolhido
+        public bool Hotkeys = true;       // Ctrl+Alt+P (proximo modo) e Ctrl+Alt+M (Maximo)
+        public string Games = "";         // executaveis de jogos, separados por ';' (ex.: cs2.exe)
+        public string RuleSaved;          // "Modo,0|1": escolha do usuario guardada enquanto uma regra automatica manda
 
         static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VictusPerf"); } }
         static string FilePath { get { return Path.Combine(Dir, "settings.ini"); } }
@@ -426,6 +430,10 @@ namespace VictusPerf
                     if (kv[0] == "maxfan") s.MaxFan = kv[1] == "1";
                     if (kv[0] == "autoclean") s.AutoClean = kv[1] == "1";
                     if (kv[0] == "cpusaved") s.CpuSaved = kv[1];
+                    if (kv[0] == "autopower") s.AutoPower = kv[1] == "1";
+                    if (kv[0] == "hotkeys") s.Hotkeys = kv[1] == "1";
+                    if (kv[0] == "games") s.Games = kv[1];
+                    if (kv[0] == "rulesaved") s.RuleSaved = kv[1];
                     int pct; if (kv[0] == "autocleanpct" && int.TryParse(kv[1], out pct) && pct >= 50 && pct <= 98) s.AutoCleanPct = pct;
                 }
             }
@@ -439,6 +447,8 @@ namespace VictusPerf
             {
                 Directory.CreateDirectory(Dir);
                 File.WriteAllText(FilePath, "mode=" + Mode + "\r\nmaxfan=" + (MaxFan ? "1" : "0") + "\r\nautoclean=" + (AutoClean ? "1" : "0") + "\r\nautocleanpct=" + AutoCleanPct + "\r\n"
+                    + "autopower=" + (AutoPower ? "1" : "0") + "\r\nhotkeys=" + (Hotkeys ? "1" : "0") + "\r\ngames=" + (Games ?? "") + "\r\n"
+                    + (string.IsNullOrEmpty(RuleSaved) ? "" : "rulesaved=" + RuleSaved + "\r\n")
                     + (string.IsNullOrEmpty(CpuSaved) ? "" : "cpusaved=" + CpuSaved + "\r\n"));
             }
             catch { }

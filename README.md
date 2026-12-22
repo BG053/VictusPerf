@@ -69,13 +69,33 @@ Funciona como o Mem Reduct.
 - **Iniciar com o Windows:** cria uma tarefa agendada que abre o app na bandeja ao entrar no Windows e reaplica o último modo. A BIOS também recebe o modo de novo quando o notebook volta da suspensão.
 - Abrir o app de novo com ele já rodando só mostra a janela que já existe.
 
+### Automação
+Abra pela **engrenagem** na barra de título ou por **Automação…** no menu da bandeja. Tudo vem desligado; você liga só o que quiser.
+
+- **Perfil de jogos:** cadastre os jogos escolhendo um programa aberto da lista ou procurando o `.exe`. Quando um deles abre, o app liga **Desempenho com ventoinhas no máximo**. Quando o jogo fecha, volta ao modo que você usava antes.
+- **Bateria:** ao tirar da tomada, vai para **Eco**. Ao ligar de novo, volta ao seu modo.
+- Se você mudar o modo na mão enquanto uma regra está valendo, a sua escolha vence até a regra acabar.
+- Quando uma regra liga sozinha, o painel mostra "Ligado sozinho: jogo aberto" (ou "notebook na bateria"). Com o app na bandeja, aparece uma notificação.
+- A verificação roda a cada 5 s e **só existe se alguma regra estiver ligada**. Sem regras, não gasta nada.
+
 ### Atalhos
+Dentro da janela:
+
 | Tecla | Ação |
 |---|---|
 | 1 / 2 / 3 | Eco / Equilibrado / Desempenho |
 | M | Liga e desliga o Máximo |
 | L | Limpa a RAM |
 | Esc | Manda para a bandeja |
+
+**Atalhos globais**, que funcionam com o app na bandeja e dentro dos jogos (dá para desligar na janela de Automação):
+
+| Tecla | Ação |
+|---|---|
+| Ctrl+Alt+P | Passa para o próximo modo (Eco → Equilibrado → Desempenho) |
+| Ctrl+Alt+F | Liga e desliga o Máximo (ventoinhas) |
+
+Se outro programa já usar uma dessas combinações, a janela de Automação avisa qual é.
 
 Pare o mouse sobre qualquer controle para ver uma dica.
 

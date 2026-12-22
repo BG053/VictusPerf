@@ -75,6 +75,7 @@ namespace VictusPerf
         string _ramFlash; DateTime _ramFlashUntil;
         DateTime _hoverSince; Point _mouse;
         string _updateTag, _updateSetup; bool _updChecked;      // atualizacao disponivel no GitHub
+        string _rule; bool _manualOverride; Timer _ruleTimer; bool _hotkeysOk; string _hotkeyFail;   // automacao
 
         PointF _dialC; float _dialR;
         double _needle = double.NaN;
@@ -97,10 +98,11 @@ namespace VictusPerf
             { "autoclean", "Confere a cada 15 s; no máximo uma limpeza a cada 2 min." },
             { "autocleanpct", "Clique para digitar o valor ou gire a rodinha do mouse." },
             { "err_retry", "Envia os comandos de novo para a BIOS." },
-            { "update", "Baixa e instala a versão nova. Se você usa o .exe solto, abre a página de downloads." } };
+            { "update", "Baixa e instala a versão nova. Se você usa o .exe solto, abre a página de downloads." },
+            { "settings", "Automação: modo por bateria, perfil de jogos e atalhos globais" } };
 
         readonly Font _fBody, _fBodyStrong, _fLabel, _fValue, _fMode, _fDial, _fDialSel, _fIconSmall;
-        const string G_MIN = "\uE921", G_CLOSE = "\uE8BB";
+        const string G_MIN = "\uE921", G_CLOSE = "\uE8BB", G_GEAR = "\uE713";
 
         const float W = 520, H = 572;
 
@@ -138,6 +140,15 @@ namespace VictusPerf
             _autoCleanTimer = new Timer { Interval = 15000 };
             _autoCleanTimer.Tick += delegate { AutoCleanCheck(); };
             if (_cfg.AutoClean) _autoCleanTimer.Start();
+
+            // automacao: confere jogos abertos e a fonte de energia (so roda se alguma regra estiver ligada)
+            _ruleTimer = new Timer { Interval = 5000 };
+            _ruleTimer.Tick += delegate { EvaluateRules(); };
+            Microsoft.Win32.SystemEvents.PowerModeChanged += delegate
+            {
+                try { if (IsHandleCreated) BeginInvoke((MethodInvoker)EvaluateRules); } catch { }
+            };
+            UpdateRuleTimer();
 
             VisibleChanged += delegate
             {
@@ -184,6 +195,172 @@ namespace VictusPerf
             base.OnHandleCreated(e);
             try { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
             try { int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch { }
+            RegisterHotkeys();
+        }
+
+        // ---------- atalhos globais (funcionam com o app na bandeja ou dentro de um jogo)
+        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+        const int HK_MODE = 1, HK_MAX = 2;
+
+        void RegisterHotkeys()
+        {
+            UnregisterHotKey(Handle, HK_MODE); UnregisterHotKey(Handle, HK_MAX); _hotkeysOk = false; _hotkeyFail = null;
+            if (!_cfg.Hotkeys) return;
+            const uint mods = 0x0002 | 0x0001 | 0x4000;   // Ctrl + Alt, sem repeticao
+            bool p = RegisterHotKey(Handle, HK_MODE, mods, (uint)Keys.P), f = RegisterHotKey(Handle, HK_MAX, mods, (uint)Keys.F);
+            _hotkeysOk = p && f;
+            _hotkeyFail = !p && !f ? "Ctrl+Alt+P e Ctrl+Alt+F" : !p ? "Ctrl+Alt+P" : !f ? "Ctrl+Alt+F" : null;
+        }
+
+        void Notify(string msg)
+        {
+            if (!Visible && _tray != null) _tray.ShowBalloonTip(2000, "VictusPerf", msg, ToolTipIcon.None);
+        }
+
+        // ---------- automacao (jogo aberto > bateria > escolha do usuario)
+        HashSet<string> GameSet()
+        {
+            var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var g in (_cfg.Games ?? "").Split(';'))
+            {
+                var n = g.Trim(); if (n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n = n.Substring(0, n.Length - 4);
+                if (n.Length > 0) set.Add(n);
+            }
+            return set;
+        }
+
+        string RunningGame()
+        {
+            var set = GameSet(); if (set.Count == 0) return null;
+            string found = null;
+            foreach (var p in System.Diagnostics.Process.GetProcesses())
+                using (p) { if (found == null && set.Contains(p.ProcessName)) found = p.ProcessName; }
+            return found;
+        }
+
+        void UpdateRuleTimer()
+        {
+            if (_cfg.AutoPower || GameSet().Count > 0) _ruleTimer.Start(); else _ruleTimer.Stop();
+        }
+
+        void EvaluateRules()
+        {
+            if (_pending != null) return;   // tenta de novo no proximo ciclo
+            string game = RunningGame();
+            string desired = game != null ? "jogo" : (_cfg.AutoPower && SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline) ? "bateria" : null;
+
+            if (desired == null)
+            {
+                if (_rule == null && string.IsNullOrEmpty(_cfg.RuleSaved)) return;
+                // fim das regras: volta para a escolha do usuario, a menos que ele tenha mudado na mao
+                string saved = _cfg.RuleSaved; _cfg.RuleSaved = null; _rule = null;
+                if (!_manualOverride && saved != null)
+                {
+                    var p = saved.Split(','); PerfMode m;
+                    if (p.Length == 2 && Enum.TryParse(p[0], out m)) { ApplyRule(m, p[1] == "1", "Voltou para o modo " + ModeName(m)); }
+                    else _cfg.Save();
+                }
+                else _cfg.Save();
+                _manualOverride = false; Invalidate();
+                return;
+            }
+            if (desired == _rule) return;
+            if (string.IsNullOrEmpty(_cfg.RuleSaved)) _cfg.RuleSaved = _cfg.Mode + "," + (_cfg.MaxFan ? "1" : "0");
+            _rule = desired; _manualOverride = false;
+            if (desired == "jogo") ApplyRule(PerfMode.Performance, true, "Jogo aberto (" + game + "): Desempenho e ventoinhas no máximo");
+            else ApplyRule(PerfMode.Eco, false, "Na bateria: modo Eco");
+        }
+
+        void ApplyRule(PerfMode m, bool max, string msg)
+        {
+            _cfg.Mode = m; _cfg.MaxFan = max; _cfg.Save();
+            RunApply(ModeId(m), () => ApplyAll(_cfg), msg, null);
+            Notify(msg);
+        }
+
+        // ---------- janela de automacao
+        void EditAutomation()
+        {
+            float s = S;
+            Func<float, int> P = v => (int)(v * s);
+            using (var dlg = new Form())
+            {
+                dlg.FormBorderStyle = FormBorderStyle.None; dlg.ShowInTaskbar = false; dlg.StartPosition = FormStartPosition.CenterParent;
+                dlg.BackColor = Theme.Panel; dlg.ClientSize = new Size(P(380), P(468)); dlg.Font = _fBody; dlg.ForeColor = Theme.Text;
+                dlg.Paint += (o, pe) => { using (var p = new Pen(Theme.Line)) pe.Graphics.DrawRectangle(p, 0, 0, dlg.ClientSize.Width - 1, dlg.ClientSize.Height - 1); };
+                Func<string, Font, Color, int, int, int, int, Label> L = (t, f, c, x, y, w, h) =>
+                    new Label { Text = t, Font = f, ForeColor = c, Location = new Point(P(x), P(y)), Size = new Size(P(w), P(h)) };
+
+                var title = L("Automação", _fMode, Theme.Text, 16, 10, 340, 40); title.Font = new Font(_fLabel.FontFamily, 14f, FontStyle.Bold);
+                var power = new CheckBox { Text = "Na bateria, usar Eco (volta ao seu modo na tomada)", Checked = _cfg.AutoPower, ForeColor = Theme.Text,
+                                           FlatStyle = FlatStyle.Flat, Location = new Point(P(18), P(56)), Size = new Size(P(350), P(24)) };
+                var gl = L("Jogos: ao abrir, liga Desempenho com ventoinhas no máximo; ao fechar, volta ao modo anterior.", _fBody, Theme.Muted, 18, 92, 344, 34);
+                var list = new ListBox { BackColor = Theme.Bg, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle,
+                                         Location = new Point(P(18), P(130)), Size = new Size(P(344), P(110)), IntegralHeight = false };
+                foreach (var g in GameSet()) list.Items.Add(g + ".exe");
+                var open = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, BackColor = Theme.Bg, ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat,
+                                          Location = new Point(P(18), P(250)), Size = new Size(P(250), P(26)) };
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "ApplicationFrameHost", "explorer", "TextInputHost", "SystemSettings", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost", "LockApp" };
+                var found = new List<string>();
+                foreach (var p in System.Diagnostics.Process.GetProcesses())
+                    using (p)
+                    {
+                        try
+                        {
+                            if (p.MainWindowHandle != IntPtr.Zero && p.Id != System.Diagnostics.Process.GetCurrentProcess().Id && seen.Add(p.ProcessName))
+                                found.Add(p.ProcessName + ".exe");
+                        }
+                        catch { }
+                    }
+                found.Sort(StringComparer.OrdinalIgnoreCase); foreach (var n in found) open.Items.Add(n);
+                if (open.Items.Count > 0) open.SelectedIndex = 0;
+                Func<string, int, int, int, Button> B = (t, x, y, w) =>
+                {
+                    var b = new Button { Text = t, FlatStyle = FlatStyle.Flat, BackColor = Theme.Panel, ForeColor = Theme.Text,
+                                         Location = new Point(P(x), P(y)), Size = new Size(P(w), P(28)) };
+                    b.FlatAppearance.BorderColor = Theme.Line; return b;
+                };
+                var add = B("Adicionar", 274, 249, 88);
+                var browse = B("Procurar .exe…", 18, 284, 130);
+                var remove = B("Remover", 154, 284, 90);
+                Action<string> addName = n =>
+                {
+                    n = System.IO.Path.GetFileName(n ?? "").Trim();
+                    if (n.Length == 0) return;
+                    if (!n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) n += ".exe";
+                    foreach (var it in list.Items) if (string.Equals((string)it, n, StringComparison.OrdinalIgnoreCase)) return;
+                    list.Items.Add(n);
+                };
+                add.Click += delegate { if (open.SelectedItem != null) addName((string)open.SelectedItem); };
+                browse.Click += delegate
+                {
+                    using (var ofd = new OpenFileDialog { Filter = "Programas (*.exe)|*.exe", Title = "Escolha o executável do jogo" })
+                        if (ofd.ShowDialog(dlg) == DialogResult.OK) addName(ofd.FileName);
+                };
+                remove.Click += delegate { if (list.SelectedIndex >= 0) list.Items.RemoveAt(list.SelectedIndex); };
+
+                var hk = new CheckBox { Text = "Atalhos globais: Ctrl+Alt+P troca o modo, Ctrl+Alt+F liga/desliga o Máximo", Checked = _cfg.Hotkeys,
+                                        ForeColor = Theme.Text, FlatStyle = FlatStyle.Flat, Location = new Point(P(18), P(328)), Size = new Size(P(350), P(40)) };
+                var hkWarn = L(_cfg.Hotkeys && !_hotkeysOk ? "Outro programa já usa " + _hotkeyFail + "." : "Funcionam com o app na bandeja e dentro dos jogos.",
+                               _fBody, _cfg.Hotkeys && !_hotkeysOk ? Theme.Warm : Theme.Muted, 34, 368, 330, 20);
+
+                var ok = new Button { Text = "Salvar", FlatStyle = FlatStyle.Flat, BackColor = Theme.Text, ForeColor = Theme.Bg, Font = _fBodyStrong,
+                                      Location = new Point(P(262), P(424)), Size = new Size(P(100), P(30)), DialogResult = DialogResult.OK };
+                var cancel = B("Cancelar", 154, 424, 100); cancel.DialogResult = DialogResult.Cancel; cancel.ForeColor = Theme.Muted;
+                ok.FlatAppearance.BorderSize = 0;
+                dlg.Controls.AddRange(new Control[] { title, power, gl, list, open, add, browse, remove, hk, hkWarn, ok, cancel });
+                dlg.AcceptButton = ok; dlg.CancelButton = cancel;
+
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    var names = new List<string>(); foreach (var it in list.Items) names.Add((string)it);
+                    _cfg.AutoPower = power.Checked; _cfg.Hotkeys = hk.Checked; _cfg.Games = string.Join(";", names.ToArray()); _cfg.Save();
+                    RegisterHotkeys(); UpdateRuleTimer(); EvaluateRules();
+                    SetStatus(_cfg.Hotkeys && !_hotkeysOk ? "Salvo, mas " + _hotkeyFail + " já está em uso por outro programa" : "Automação salva");
+                }
+            }
+            Invalidate();
         }
 
         protected override void SetVisibleCore(bool value)
@@ -217,6 +394,19 @@ namespace VictusPerf
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WM_SHOWME) { ShowPanel(); return; }
+            if (m.Msg == 0x0312)   // WM_HOTKEY
+            {
+                if ((int)m.WParam == HK_MODE)
+                {
+                    var next = _cfg.Mode == PerfMode.Eco ? PerfMode.Balanced : _cfg.Mode == PerfMode.Balanced ? PerfMode.Performance : PerfMode.Eco;
+                    if (_pending == null) { ChangeMode(next); Notify("Modo " + ModeName(next)); }
+                }
+                else if ((int)m.WParam == HK_MAX && _pending == null)
+                {
+                    bool on = !_cfg.MaxFan; ChangeMaxFan(on); Notify(on ? "Ventoinhas e processador no máximo" : "Ventoinhas no automático");
+                }
+                return;
+            }
             base.WndProc(ref m);
         }
 
@@ -240,6 +430,7 @@ namespace VictusPerf
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Sair", null, delegate { _exiting = true; _tray.Visible = false; Application.Exit(); });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Automação…", null, delegate { ShowPanel(); EditAutomation(); });
             menu.Items.Add("Procurar atualização", null, delegate { CheckUpdate(true); });
             menu.Items.Add(new ToolStripMenuItem("VictusPerf " + AppInfo.Version + ", por BG053") { Enabled = false });
             _tray = new NotifyIcon { ContextMenuStrip = menu, Visible = true, Icon = Icon };
@@ -309,6 +500,7 @@ namespace VictusPerf
         void ChangeMode(PerfMode m)
         {
             if (_pending != null) return;
+            if (_rule != null) _manualOverride = true;   // escolha manual vence a regra ate ela acabar
             _cfg.Mode = m; _cfg.Save();
             RunApply(ModeId(m), () => ApplyAll(_cfg), "Modo " + ModeName(m) + " aplicado", () => ChangeMode(m));
         }
@@ -316,6 +508,7 @@ namespace VictusPerf
         void ChangeMaxFan(bool on)
         {
             if (_pending != null) return;
+            if (_rule != null) _manualOverride = true;
             _cfg.MaxFan = on; _cfg.Save();
             RunApply(on ? "fanmax" : "fanauto", () =>
             {
@@ -602,6 +795,7 @@ namespace VictusPerf
                 case "err_retry": { var a = _retry; _error = null; if (a != null) a(); Invalidate(); break; }
                 case "err_close": _error = null; Invalidate(); break;
                 case "update": DoUpdate(); break;
+                case "settings": EditAutomation(); break;
             }
         }
 
@@ -661,7 +855,7 @@ namespace VictusPerf
 
         void DrawTitleBar(Graphics g)
         {
-            _hit["drag"] = R(0, 0, W - 92, 48);
+            _hit["drag"] = R(0, 0, W - 134, 48);
             Txt(g, "Controle de desempenho", _fLabel, Theme.Muted, Theme.Pad, 17);
             if (_updateTag != null)
             {
@@ -673,6 +867,7 @@ namespace VictusPerf
                 Fill(g, ur, 12, _hover == "update" ? Theme.Good : Theme.Mix(Theme.Bg, Theme.Good, 0.22));
                 Center(g, ut, _fBodyStrong, _hover == "update" ? Theme.Bg : Theme.Good, ur);
             }
+            ChromeButton(g, "settings", G_GEAR, R(W - 130, 8, 40, 32), Theme.PanelHi);
             ChromeButton(g, "min", G_MIN, R(W - 88, 8, 40, 32), Theme.PanelHi);
             ChromeButton(g, "close", G_CLOSE, R(W - 46, 8, 40, 32), Color.FromArgb(196, 43, 28));
         }
@@ -731,7 +926,9 @@ namespace VictusPerf
 
             Center(g, ModeName(_cfg.Mode), _fMode, Theme.Text, R(0, cy + 14, W, 40));
             bool onBattery = SystemInformation.PowerStatus.PowerLineStatus == PowerLineStatus.Offline;
-            if (_cfg.MaxFan && onBattery)
+            if (_rule != null && !_manualOverride)
+                Center(g, _rule == "jogo" ? "Ligado sozinho: jogo aberto" : "Ligado sozinho: notebook na bateria", _fBody, Theme.Good, R(0, cy + 54, W, 20));
+            else if (_cfg.MaxFan && onBattery)
                 Center(g, "Na bateria, o Máximo esquenta mais e descarrega mais rápido", _fBody, Theme.Warm, R(0, cy + 54, W, 20));
             else
                 Center(g, ModeDescription(_cfg.Mode), _fBody, Theme.Muted, R(0, cy + 54, W, 20));
@@ -837,7 +1034,7 @@ namespace VictusPerf
         {
             if (_status == null) return;
             var sz = g.MeasureString(_status, _fBody);
-            var pr = new RectangleF((W - 96) * S - sz.Width - 26 * S, 12 * S, sz.Width + 26 * S, 24 * S);
+            var pr = new RectangleF((W - 138) * S - sz.Width - 26 * S, 12 * S, sz.Width + 26 * S, 24 * S);
             Fill(g, pr, 12, Theme.Panel);
             using (var b = new SolidBrush(Theme.Good)) g.FillEllipse(b, pr.X + 10 * S, pr.Y + pr.Height / 2 - 3 * S, 6 * S, 6 * S);
             using (var b = new SolidBrush(Theme.Text)) g.DrawString(_status, _fBody, b, pr.X + 20 * S, pr.Y + (pr.Height - sz.Height) / 2);
