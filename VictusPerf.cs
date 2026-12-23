@@ -157,16 +157,26 @@ namespace VictusPerf
             new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6863"),
             new Guid("be337238-0d82-4146-a960-4f3749d470c7"),
             new Guid("75b0ae3f-bce0-45a7-8c89-c9611c25e100"),
-            new Guid("75b0ae3f-bce0-45a7-8c89-c9611c25e101") };
+            new Guid("75b0ae3f-bce0-45a7-8c89-c9611c25e101"),
+            // v1.3.2: as opcoes abaixo travavam o notebook na bateria (nucleos de desempenho em 40%, nucleos dormindo,
+            // resfriamento passivo). Agora seguem o modo do app, igual na tomada e na bateria.
+            new Guid("bc5038f7-23e0-4960-96da-33abaf5935ed"),   // estado maximo, nucleos de desempenho (classe 1)
+            new Guid("893dee8e-2bef-41e0-89c6-b55d0929964d"),   // estado minimo, nucleos de desempenho
+            new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6864"),   // EPP, nucleos de desempenho
+            new Guid("0cc5b647-c1df-4637-891a-dec35c318583"),   // minimo de nucleos acordados (%)
+            new Guid("0cc5b647-c1df-4637-891a-dec35c318584"),   // minimo de nucleos acordados, classe 1
+            new Guid("94d3a615-a899-4ac5-ae2b-e4d8f634367f"),   // resfriamento: 1 ativo (ventoinha), 0 passivo (baixa o clock)
+            new Guid("45bcc044-d885-43e2-8605-ee0ec6e96b59") }; // politica de aceleracao (%)
 
         public const uint BalancedCapMHz = 3400;
 
         static uint[] Values(Settings cfg)
         {
             uint min = cfg.MaxFan ? 100u : 5u;
-            if (cfg.Mode == PerfMode.Performance) return new uint[] { min, 100, 0, 2, 0, 0 };
-            if (cfg.Mode == PerfMode.Balanced) return new uint[] { min, 100, 50, 2, BalancedCapMHz, BalancedCapMHz };
-            return new uint[] { min, 100, 80, 0, 0, 0 };   // Eco: sem turbo
+            //                                               min  max EPP turbo  teto           teto1          max1 min1 EPP1 nucleos nuc1 resfr acel
+            if (cfg.Mode == PerfMode.Performance) return new uint[] { min, 100,  0, 2, 0,              0,              100, min,  0, 100, 100, 1, 100 };
+            if (cfg.Mode == PerfMode.Balanced)    return new uint[] { min, 100, 50, 2, BalancedCapMHz, BalancedCapMHz, 100, min, 50, 100, 100, 1,  60 };
+            return new uint[] { min, 100, 80, 0, 0, 0, 100, min, 80, 10, 10, 0, 0 };   // Eco: sem turbo, silencioso
         }
 
         static Guid Active()
@@ -204,7 +214,9 @@ namespace VictusPerf
             for (int i = 0; i < SETTINGS.Length; i++)
             {
                 var st = SETTINGS[i];
+                // o modo do app manda na tomada e na bateria (antes a bateria ficava com o plano original, que podia travar em 40%)
                 PowerWriteACValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, v[i]);
+                PowerWriteDCValueIndex(IntPtr.Zero, ref sch, ref SUB, ref st, v[i]);
             }
             PowerSetActiveScheme(IntPtr.Zero, ref sch);
         }

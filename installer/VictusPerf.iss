@@ -2,7 +2,7 @@
 ; Compilar:  ISCC.exe /DAppVersion=1.2.0 installer\VictusPerf.iss   (o GitHub Actions faz isso sozinho)
 
 #ifndef AppVersion
-  #define AppVersion "1.3.1"
+  #define AppVersion "1.3.2"
 #endif
 
 [Setup]

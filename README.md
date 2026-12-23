@@ -44,7 +44,24 @@ Medido com os 12 núcleos em carga total, na tomada:
 | Equilibrado | 2,9–3,2 GHz | 2,2–2,5 GHz | 65 W |
 | Desempenho | 3,9–4,0 GHz | 2,6–2,9 GHz | 75 W |
 
-O processador é ajustado pelo plano de energia ativo do Windows: preferência de energia (EPP), modo de turbo e teto de frequência. Só os valores **na tomada** mudam; os valores **na bateria** continuam os seus. Os valores originais ficam guardados e voltam quando você desinstala.
+Medido do mesmo jeito, **na bateria**:
+
+| Modo | Núcleo mais rápido | Clock médio |
+|---|---|---|
+| Eco | 1,8 GHz | 1,4 GHz |
+| Equilibrado | 2,1–2,5 GHz | 1,8–2,2 GHz |
+| Desempenho | 4,1 GHz | 3,5 GHz |
+
+Antes da v1.3.2, o plano de energia que veio no notebook travava a bateria em ~0,8 GHz. Ele limitava os núcleos de desempenho a 40%, desligava o turbo, deixava a maioria dos núcleos "dormindo" e usava resfriamento passivo.
+
+O processador é ajustado pelo plano de energia ativo do Windows:
+- preferência de energia (EPP) dos dois tipos de núcleo;
+- turbo e política de aceleração;
+- teto de frequência;
+- núcleos acordados;
+- resfriamento: ativo no Desempenho e no Equilibrado, passivo no Eco.
+
+O modo escolhido vale **igual na tomada e na bateria**. Ao ligar ou desligar o carregador, o app reaplica o modo, porque o Windows guarda alguns ajustes separados para cada situação. Para poupar bateria, use o Eco ou ligue "Modo Eco na bateria" na Automação. Os valores originais do plano ficam guardados e voltam quando você desinstala.
 
 ### Ventoinhas e processador
 Seletor **Automático / Máximo** (tecla **M**).

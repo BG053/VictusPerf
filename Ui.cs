@@ -144,9 +144,13 @@ namespace VictusPerf
             // automacao: confere jogos abertos e a fonte de energia (so roda se alguma regra estiver ligada)
             _ruleTimer = new Timer { Interval = 5000 };
             _ruleTimer.Tick += delegate { EvaluateRules(); };
-            Microsoft.Win32.SystemEvents.PowerModeChanged += delegate
+            // carregador ligado/desligado: o Windows guarda o modo separado para tomada e bateria,
+            // entao reaplica o modo atual para valer igual nas duas (e deixa as regras decidirem antes)
+            _lastLine = SystemInformation.PowerStatus.PowerLineStatus;
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (o, e) =>
             {
-                try { if (IsHandleCreated) BeginInvoke((MethodInvoker)EvaluateRules); } catch { }
+                if (e.Mode != Microsoft.Win32.PowerModes.StatusChange) return;
+                try { if (IsHandleCreated) BeginInvoke((MethodInvoker)OnPowerSourceChanged); } catch { }
             };
             UpdateRuleTimer();
 
@@ -272,6 +276,19 @@ namespace VictusPerf
             else ApplyRule(PerfMode.Eco, false, "Na bateria: modo Eco");
         }
 
+        PowerLineStatus _lastLine;
+
+        void OnPowerSourceChanged()
+        {
+            var line = SystemInformation.PowerStatus.PowerLineStatus;
+            if (line == _lastLine) return;   // so mudou a porcentagem da bateria
+            _lastLine = line;
+            string before = _rule;
+            EvaluateRules();
+            if (_rule != before || _pending != null) return;   // uma regra ja aplicou
+            string where = line == PowerLineStatus.Offline ? "na bateria" : "na tomada";
+            RunApply(ModeId(_cfg.Mode), () => ApplyAll(_cfg), "Modo " + ModeName(_cfg.Mode) + " " + where, null);
+        }
         void ApplyRule(PerfMode m, bool max, string msg)
         {
             _cfg.Mode = m; _cfg.MaxFan = max; _cfg.Save();
