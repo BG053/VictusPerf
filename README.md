@@ -114,6 +114,8 @@ Dentro da janela:
 
 Se outro programa já usar uma dessas combinações, a janela de Automação avisa qual é.
 
+**Tecla OMEN do teclado:** abre o painel. Com o painel aberto na frente, apertar de novo manda ele para a bandeja. A tecla chega como um evento da BIOS (`hpqBEvnt`, ID 29, dado `0x21A5`), que o app escuta sem consultar nada em intervalos, então não gasta processador. Em modelos que não mandam esse evento, a tecla simplesmente não faz nada.
+
 Pare o mouse sobre qualquer controle para ver uma dica.
 
 ### Linha de comando

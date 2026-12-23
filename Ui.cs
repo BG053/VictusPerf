@@ -200,6 +200,7 @@ namespace VictusPerf
             try { int round = 2; DwmSetWindowAttribute(Handle, 33, ref round, 4); } catch { }
             try { int dark = 1; DwmSetWindowAttribute(Handle, 20, ref dark, 4); } catch { }
             RegisterHotkeys();
+            StartOmenKey();
         }
 
         // ---------- atalhos globais (funcionam com o app na bandeja ou dentro de um jogo)
@@ -335,7 +336,62 @@ namespace VictusPerf
             }
         }
 
-        void ShowPanel() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+        void ShowPanel() { Show(); WindowState = FormWindowState.Normal; Activate(); BringToFrontForce(); }
+
+        // ---------- tecla OMEN do teclado: a BIOS manda o evento hpqBEvnt (ID 29, dado 0x21A5).
+        // Toques a menos de 0,35 s do anterior sao ignorados (evita abrir e fechar num toque duplo).
+        System.Management.ManagementEventWatcher _omenWatch;
+        DateTime _omenLast = DateTime.MinValue;
+        readonly object _omenLock = new object();
+
+        void StartOmenKey()
+        {
+            if (_omenWatch != null) return;
+            try
+            {
+                _omenWatch = new System.Management.ManagementEventWatcher(new System.Management.ManagementScope(@"root\wmi"),
+                    new System.Management.WqlEventQuery("SELECT * FROM hpqBEvnt WHERE eventId = 29"));
+                _omenWatch.EventArrived += (o, e) =>
+                {
+                    try
+                    {
+                        if (Convert.ToInt32(e.NewEvent["eventData"]) != 0x21A5) return;
+                        bool fresh;
+                        lock (_omenLock) { var now = DateTime.UtcNow; fresh = (now - _omenLast).TotalMilliseconds > 350; _omenLast = now; }
+                        if (fresh && IsHandleCreated) BeginInvoke((MethodInvoker)OmenPressed);
+                    }
+                    catch { }
+                };
+                _omenWatch.Start();   // escuta sem polling: o Windows avisa quando a BIOS manda o evento
+            }
+            catch { _omenWatch = null; }   // outro modelo sem esse evento: so nao faz nada
+        }
+
+        void OmenPressed()
+        {
+            if (Visible && WindowState != FormWindowState.Minimized && GetForegroundWindow() == Handle) MinimizeToTray();
+            else ShowPanel();
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+
+        // o Windows so deixa trazer a janela para frente quem recebeu a ultima entrada; a tecla OMEN chega pela BIOS,
+        // entao "pega emprestada" a fila de entrada da janela que esta na frente
+        void BringToFrontForce()
+        {
+            try
+            {
+                var fg = GetForegroundWindow(); if (fg == Handle) return;
+                uint a = GetWindowThreadProcessId(fg, IntPtr.Zero), b = GetCurrentThreadId();
+                if (a != 0 && a != b) { AttachThreadInput(a, b, true); SetForegroundWindow(Handle); AttachThreadInput(a, b, false); }
+                else SetForegroundWindow(Handle);
+            }
+            catch { }
+        }
 
         public static readonly int WM_SHOWME = RegisterWindowMessage("VictusPerf.ShowPanel");
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string s);
